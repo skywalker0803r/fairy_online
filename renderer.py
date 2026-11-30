@@ -2,6 +2,8 @@ import math
 import pygame
 
 from game_data import TILE, MAP_W, MAP_H, W, H, ZONES, CLASSES
+from inventory import ITEMS
+from quests import QUESTS
 from world import zone_of
 
 
@@ -26,12 +28,21 @@ def draw_world(game):
             if tile == 1:
                 pygame.draw.rect(s, (110, 75, 45), (rx + 13, ry + 16, 7, 14))
                 pygame.draw.circle(s, (50, 130, 60), (int(rx + 16), int(ry + 13)), 14)
+            elif tile == 3:
+                pygame.draw.rect(s, (126, 84, 48), (rx, ry + 3, TILE, TILE - 6))
+                for plank_y in range(int(ry + 7), int(ry + TILE - 5), 7):
+                    pygame.draw.line(s, (78, 51, 34), (rx + 1, plank_y), (rx + TILE - 1, plank_y), 1)
 
     nx, ny = game.npc[0] - cx, game.npc[1] - cy
     pygame.draw.circle(s, (240, 200, 220), (int(nx), int(ny)), 12)
     pygame.draw.polygon(s, (170, 90, 200), [(nx - 12, ny - 8), (nx + 12, ny - 8), (nx, ny - 30)])
     label = game.small.render("村長 莉莉安" + (" ！" if game.quest == 0 else ""), True, (255, 255, 255))
     s.blit(label, (nx - label.get_width() / 2, ny - 50))
+    mx, my = game.merchant[0] - cx, game.merchant[1] - cy
+    pygame.draw.circle(s, (232, 178, 80), (int(mx), int(my)), 12)
+    pygame.draw.rect(s, (100, 65, 35), (mx - 13, my - 25, 26, 10))
+    merchant_label = game.small.render("商人", True, (255, 255, 255))
+    s.blit(merchant_label, (mx - merchant_label.get_width() / 2, my - 46))
 
     for monster in game.mobs:
         mx, my = monster["x"] - cx, monster["y"] - cy
@@ -56,6 +67,16 @@ def draw_world(game):
     pygame.draw.polygon(s, p["hat"], [(px - 12, py - 6), (px + 12, py - 6), (px, py - 26)])
     pygame.draw.circle(s, (30, 30, 30), (int(px + p["fx"] * 5 - 3), int(py)), 2)
     pygame.draw.circle(s, (30, 30, 30), (int(px + p["fx"] * 5 + 4), int(py)), 2)
+    for remote in game.remote_players.values():
+        remote_x, remote_y = remote["x"] - cx, remote["y"] - cy
+        if -40 < remote_x < W + 40 and -40 < remote_y < H + 40:
+            pygame.draw.circle(s, tuple(remote["color"]), (int(remote_x), int(remote_y)), 12)
+            name_label = game.small.render(remote["name"], True, (255, 255, 255))
+            s.blit(name_label, (remote_x - name_label.get_width() / 2, remote_y - 40))
+    if p.get("pet_active"):
+        pet_x, pet_y = game.pet_pos[0] - cx, game.pet_pos[1] - cy
+        pygame.draw.circle(s, (180, 240, 255), (int(pet_x), int(pet_y)), 8)
+        pygame.draw.circle(s, (80, 140, 220), (int(pet_x), int(pet_y)), 8, 2)
     if p["slash"] > 0:
         angle = math.atan2(p["fy"], p["fx"])
         ex, ey = px + math.cos(angle) * 40, py + math.sin(angle) * 40
@@ -70,6 +91,42 @@ def draw_world(game):
     for floating in game.floats:
         text = game.font.render(floating[2], True, floating[3])
         s.blit(text, (floating[0] - cx - text.get_width() / 2, floating[1] - cy))
+    draw_minimap(game)
+
+
+def draw_minimap(game):
+    map_width, map_height = 180, 120
+    left, top = W - map_width - 12, 46
+    if getattr(game, "_minimap_grid", None) is not game.grid:
+        panel = pygame.Surface((map_width, map_height))
+        panel.fill((8, 12, 18))
+        tile_width, tile_height = map_width / MAP_W, map_height / MAP_H
+        for ty, row in enumerate(game.grid):
+            for tx, tile in enumerate(row):
+                if tile == 1:
+                    color = (80, 90, 75)
+                elif tile == 2:
+                    color = (55, 120, 190)
+                elif tile == 3:
+                    color = (205, 155, 90)
+                else:
+                    color = ZONES[zone_of(tx)][1]
+                pygame.draw.rect(
+                    panel, color,
+                    (int(tx * tile_width), int(ty * tile_height),
+                     max(1, int(tile_width + 1)), max(1, int(tile_height + 1))),
+                )
+        game._minimap_grid = game.grid
+        game._minimap_surface = panel
+    panel = game._minimap_surface.copy()
+    tile_width, tile_height = map_width / MAP_W, map_height / MAP_H
+    player_pos = (int(game.p["x"] / TILE * tile_width), int(game.p["y"] / TILE * tile_height))
+    pygame.draw.circle(panel, (255, 255, 255), player_pos, 3)
+    for remote in getattr(game, "remote_players", {}).values():
+        point = (int(remote["x"] / TILE * tile_width), int(remote["y"] / TILE * tile_height))
+        pygame.draw.circle(panel, (255, 100, 100), point, 2)
+    pygame.draw.rect(panel, (235, 230, 205), panel.get_rect(), 1)
+    game.screen.blit(panel, (left, top))
 
 
 def draw_race(screen, font, big, race_defs):
@@ -126,10 +183,11 @@ def draw_hud(game):
     zone_name = ZONES[zone_of(int(p["x"] // TILE))][0]
     zone_text = game.font.render(zone_name, True, (255, 255, 255))
     screen.blit(zone_text, (W - zone_text.get_width() - 16, 12))
-    if game.quest == 1:
+    if game.quest_state["active"]:
+        quest = QUESTS[game.quest_state["index"]]
         quest_text = game.small.render(
-            f"任務：擊倒史萊姆 {min(game.kills, 5)}/5" +
-            ("（回村長處回報）" if game.kills >= 5 else ""),
+            f"{quest['name']}：{quest['target']} {game.quest_state['progress']}/{quest['count']}" +
+            ("（回莉莉安處回報）" if game.quest_state["progress"] >= quest["count"] else ""),
             True, (255, 255, 160))
         screen.blit(quest_text, (W - quest_text.get_width() - 16, 40))
     for i, line in enumerate(game.log):
@@ -158,3 +216,47 @@ def draw_hud(game):
         box.fill((20, 20, 50, 220))
         screen.blit(box, (60, H - 180))
         screen.blit(game.font.render(game.dialog, True, (255, 255, 255)), (76, H - 160))
+    if game.inventory_open:
+        draw_overlay(screen, game, "背包 / 裝備", [
+            f"藥水 x{p['inventory'].get('potion', 0)}  [Q] 使用",
+            f"鐵劍 x{p['inventory'].get('iron_sword', 0)}  [Z] 裝備",
+            f"皮甲 x{p['inventory'].get('leather_armor', 0)}  [X] 裝備",
+            f"已裝備：武器 {ITEM_LABELS.get(p['equipment'].get('weapon'), '無')} / "
+            f"防具 {ITEM_LABELS.get(p['equipment'].get('armor'), '無')}",
+            f"森林精靈：{'已擁有' if p.get('owns_pet') else '未擁有'}  [P] 召喚/收回",
+            "[I] 或 [ESC] 關閉",
+        ])
+    if game.shop_open:
+        if game.sell_mode:
+            lines = [
+                "販售模式：按 [1] 售出一件可販售道具",
+                "每次售出背包中第一件可售物品",
+                "[S] 切回購買  [E] 關閉",
+                f"目前金幣：{p['gold']}",
+            ]
+        else:
+            lines = [
+                f"[1] 治療藥水  {ITEMS['potion']['price']} 金幣",
+                f"[2] 鐵劍（攻擊 +4）  {ITEMS['iron_sword']['price']} 金幣",
+                f"[3] 皮甲（防禦 +2）  {ITEMS['leather_armor']['price']} 金幣",
+                f"[4] 森林精靈蛋  {ITEMS['pet_egg']['price']} 金幣",
+                "[S] 切換販售  [E] 關閉",
+                f"目前金幣：{p['gold']}",
+            ]
+        draw_overlay(screen, game, "村莊商店", lines)
+
+
+ITEM_LABELS = {item_id: item["name"] for item_id, item in ITEMS.items()}
+
+
+def draw_overlay(screen, game, title, lines):
+    width, height = 440, 50 + len(lines) * 28
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill((18, 22, 38, 235))
+    screen.blit(panel, ((W - width) // 2, (H - height) // 2))
+    screen.blit(game.font.render(title, True, (255, 225, 140)), ((W - width) // 2 + 20, (H - height) // 2 + 12))
+    for index, line in enumerate(lines):
+        screen.blit(
+            game.small.render(line, True, (240, 240, 240)),
+            ((W - width) // 2 + 20, (H - height) // 2 + 46 + index * 28),
+        )

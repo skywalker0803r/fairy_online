@@ -28,6 +28,10 @@ class Player:
     cd: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     atk_t: float = 0.0
     haste_t: float = 0.0
+    inventory: dict = field(default_factory=lambda: {"potion": 3})
+    equipment: dict = field(default_factory=lambda: {"weapon": None, "armor": None})
+    owns_pet: bool = False
+    pet_active: bool = False
 
     def to_dict(self):
         return {
@@ -39,6 +43,8 @@ class Player:
             "gold": self.gold, "potions": self.potions,
             "atk_cd": self.atk_cd, "slash": self.slash, "cd": self.cd,
             "atk_t": self.atk_t, "haste_t": self.haste_t,
+            "inventory": self.inventory, "equipment": self.equipment,
+            "owns_pet": self.owns_pet, "pet_active": self.pet_active,
         }
 
     @classmethod

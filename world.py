@@ -17,10 +17,12 @@ def build_map(rng):
                 grid[y][x] = 1 if r < 0.08 else 2 if r < 0.12 else 0
     for bx in (20, 40):
         for y in range(1, MAP_H - 1):
-            grid[y][bx] = 2
+            for x in range(bx - 1, bx + 2):
+                grid[y][x] = 2
         for y in (8, 20, 31):
             for dy in range(-1, 2):
-                grid[y + dy][bx] = 0
+                for x in range(bx - 1, bx + 2):
+                    grid[y + dy][x] = 3
     return grid
 
 
