@@ -18,6 +18,7 @@ import pygame
 from entities import Player
 from game_data import (
     TILE, MAP_W, MAP_H, W, H, ZONES, MONSTERS, RACES, CLASSES, FONT_NAMES,
+    CRAFTING_RECIPES, MATERIALS,
 )
 from save_system import default_save_dir, load_game, save_game
 from world import zone_of, build_map, clear_area
@@ -29,7 +30,7 @@ from renderer import (
 )
 from inventory import (
     ITEMS, add_item, buy_item, equip_item, equipment_bonus, new_inventory,
-    remove_item, sell_item,
+    remove_item, sell_item, craft_item,
 )
 from quests import (
     QUESTS, accept_current, current_quest, new_quest_state,
@@ -182,6 +183,7 @@ class Game:
         self.shots = []
         self.mobs = []
         self.shop_open = False
+        self.craft_mode = False
         self.inventory_open = False
         self.sell_mode = False
         self.pet_attack_cd = 0.0
@@ -301,7 +303,16 @@ class Game:
             gold = self.rng.randint(2, 6) * (m["zone"] + 1)
             p["gold"] += gold
             self.gain_exp(m["maxhp"] // 3)
-            self.say(f"擊倒 {m['name']}！獲得 {gold} 金幣。")
+
+            # 掉落素材機制
+            mat_map = {0: "slime_gel", 1: "wolf_fang", 2: "gargoyle_stone"}
+            dropped_mat = mat_map.get(m["zone"])
+            if dropped_mat and self.rng.random() < 0.6:  # 60% 機率掉落素材
+                add_item(p, dropped_mat, 1)
+                self.say(f"擊倒 {m['name']}！獲得 {gold} 金幣與 1 個 {ITEMS[dropped_mat]['name']}。")
+            else:
+                self.say(f"擊倒 {m['name']}！獲得 {gold} 金幣。")
+
             record_kill(self.quest_state, m["name"])
             self.kills = self.quest_state["progress"] if self.quest_state["active"] else 0
             self.spawn_mob()
@@ -463,13 +474,27 @@ class Game:
         if self.shop_open:
             if key == pygame.K_e or key == pygame.K_ESCAPE:
                 self.shop_open = False
+                self.craft_mode = False
                 self.dialog = None
             elif key == pygame.K_s:
                 self.sell_mode = not self.sell_mode
+                self.craft_mode = False
                 self.say("販售模式已開啟。" if self.sell_mode else "購買模式已開啟。")
+            elif key == pygame.K_c:
+                self.craft_mode = not self.craft_mode
+                self.sell_mode = False
+                self.say("合成模式已開啟。" if self.craft_mode else "購買模式已開啟。")
             elif self.sell_mode and key in (pygame.K_1, pygame.K_RETURN):
                 self.sell_from_shop()
-            elif not self.sell_mode and pygame.K_1 <= key <= pygame.K_4:
+            elif self.craft_mode and pygame.K_1 <= key <= pygame.K_9:
+                idx = key - pygame.K_1
+                if 0 <= idx < len(CRAFTING_RECIPES):
+                    if craft_item(self.p, CRAFTING_RECIPES[idx]["id"]):
+                        self.audio.play("buy")
+                        self.say(f"合成成功：{CRAFTING_RECIPES[idx]['name']}！")
+                    else:
+                        self.say("資源不足或合成失敗。")
+            elif not self.sell_mode and not self.craft_mode and pygame.K_1 <= key <= pygame.K_4:
                 self.buy_from_shop(key - pygame.K_1)
             return True
         if self.inventory_open:
@@ -477,17 +502,109 @@ class Game:
                 self.inventory_open = False
             elif key == pygame.K_q:
                 self.use_potion()
-            elif key == pygame.K_z and self.p["inventory"].get("iron_sword", 0):
-                if equip_item(self.p, "iron_sword"):
-                    self.say("裝備了鐵劍，攻擊力提升。")
-            elif key == pygame.K_x and self.p["inventory"].get("leather_armor", 0):
-                if equip_item(self.p, "leather_armor"):
-                    self.say("裝備了皮甲，受到的傷害降低。")
+            elif key == pygame.K_z:
+                weapon_to_equip = None
+                if self.p["inventory"].get("crafted_iron_sword", 0):
+                    weapon_to_equip = "crafted_iron_sword"
+                elif self.p["inventory"].get("iron_sword", 0):
+                    weapon_to_equip = "iron_sword"
+                if weapon_to_equip and equip_item(self.p, weapon_to_equip):
+                    self.say(f"裝備了{ITEMS[weapon_to_equip]['name']}，攻擊力提升。")
+            elif key == pygame.K_x:
+                armor_to_equip = None
+                if self.p["inventory"].get("crafted_leather_armor", 0):
+                    armor_to_equip = "crafted_leather_armor"
+                elif self.p["inventory"].get("leather_armor", 0):
+                    armor_to_equip = "leather_armor"
+                if armor_to_equip and equip_item(self.p, armor_to_equip):
+                    self.say(f"裝備了{ITEMS[armor_to_equip]['name']}，受到的傷害降低。")
             return True
         if key == pygame.K_i:
             self.inventory_open = True
             return True
         return False
+
+    def handle_inventory_click(self, pos):
+        """Handle mouse clicks on the inventory window."""
+        mouse_x, mouse_y = pos
+
+        # Check close button
+        if hasattr(self, '_inv_close_rect') and self._inv_close_rect.collidepoint(mouse_x, mouse_y):
+            self.inventory_open = False
+            return
+
+        # Check equipment slots using rects stored during rendering
+        if hasattr(self, '_inv_weapon_slot_rect') and self._inv_weapon_slot_rect.collidepoint(mouse_x, mouse_y):
+            equipment = self.p.get("equipment", {"weapon": None, "armor": None})
+            if equipment.get("weapon"):
+                item_id = equipment["weapon"]
+                if equip_item(self.p, item_id):  # unequip
+                    self.say(f"卸下了 {ITEMS[item_id]['name']}。")
+                return
+
+        if hasattr(self, '_inv_armor_slot_rect') and self._inv_armor_slot_rect.collidepoint(mouse_x, mouse_y):
+            equipment = self.p.get("equipment", {"weapon": None, "armor": None})
+            if equipment.get("armor"):
+                item_id = equipment["armor"]
+                if equip_item(self.p, item_id):  # unequip
+                    self.say(f"卸下了 {ITEMS[item_id]['name']}。")
+                return
+
+        # Inventory grid (right column)
+        win_w, win_h = 700, 460
+        win_x = (W - win_w) // 2
+        win_y = (H - win_h) // 2
+
+        right_x = win_x + 308
+        content_y = win_y + 50
+        grid_y = content_y + 24
+
+        grid_cols, grid_rows = 6, 3
+        slot_size = 46
+        margin = 5
+        grid_width = grid_cols * (slot_size + margin) - margin
+        grid_height = grid_rows * (slot_size + margin) - margin
+
+        if right_x <= mouse_x <= right_x + grid_width and grid_y <= mouse_y <= grid_y + grid_height:
+            col = (mouse_x - right_x) // (slot_size + margin)
+            row = (mouse_y - grid_y) // (slot_size + margin)
+
+            if 0 <= col < grid_cols and 0 <= row < grid_rows:
+                idx = row * grid_cols + col
+                self.handle_inventory_item_click(idx)
+
+    def handle_inventory_item_click(self, idx):
+        """Handle clicking on an inventory grid slot (unique items, not flat list)."""
+        p = self.p
+        inventory = p.get("inventory", {})
+
+        # Unique items list (each unique item_id takes 1 slot)
+        unique_items = list(inventory.keys())
+
+        if idx >= len(unique_items):
+            return
+
+        item_id = unique_items[idx]
+        item = ITEMS.get(item_id)
+        if not item:
+            return
+
+        kind = item["kind"]
+
+        if kind == "consumable":
+            # Use consumable
+            if item_id == "potion":
+                self.use_potion()
+        elif kind in ("weapon", "armor"):
+            # Equip
+            if equip_item(p, item_id):
+                self.say(f"裝備了 {item['name']}。")
+        elif kind == "material":
+            # Materials can't be used directly, just show info
+            self.say(f"{item['name']} - 合成素材")
+        elif kind == "pet":
+            # Pet egg - could add pet summoning here
+            self.say(f"{item['name']} - 在商店購買後按 P 召喚")
 
     # ---------- 更新 ----------
     def update(self, dt):
@@ -615,6 +732,7 @@ class Game:
     def run(self):
         while True:
             dt = min(self.clock.tick(60) / 1000, 0.05)
+            mouse_pos = pygame.mouse.get_pos()
             for e in pygame.event.get():
                 escape_closes_panel = (
                     e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE
@@ -626,6 +744,12 @@ class Game:
                     self.multiplayer.disconnect()
                     pygame.quit()
                     sys.exit()
+
+                # Handle mouse clicks for inventory window
+                if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.state == "play" and self.inventory_open:
+                    self.handle_inventory_click(e.pos)
+                    continue
+
                 if e.type == pygame.KEYDOWN:
                     if self.state == "race" and e.unicode in RACES:
                         self.race_key, self.state = e.unicode, "class"

@@ -3,10 +3,15 @@ ITEMS = {
     "iron_sword": {"name": "鐵劍", "kind": "weapon", "atk": 4, "price": 80, "sell": 35},
     "leather_armor": {"name": "皮甲", "kind": "armor", "def": 2, "price": 70, "sell": 30},
     "pet_egg": {"name": "森林精靈蛋", "kind": "pet", "price": 120, "sell": 0},
+    "slime_gel": {"name": "史萊姆黏液", "kind": "material", "sell": 5},
+    "wolf_fang": {"name": "狼牙", "kind": "material", "sell": 10},
+    "gargoyle_stone": {"name": "石像怪碎片", "kind": "material", "sell": 20},
 }
 
 EQUIPMENT_SLOTS = ("weapon", "armor")
 
+
+import game_data
 
 def new_inventory():
     return {"potion": 3}
@@ -80,4 +85,38 @@ def sell_item(player, item_id, quantity=1):
     if not remove_item(player, item_id, quantity):
         return False
     player["gold"] += item["sell"] * quantity
+    return True
+
+
+def craft_item(player, recipe_id):
+    recipe = next((r for r in game_data.CRAFTING_RECIPES if r["id"] == recipe_id), None)
+    if not recipe:
+        return False
+
+    # 檢查資金與材料
+    if player["gold"] < recipe["gold_cost"]:
+        return False
+
+    inventory = player.setdefault("inventory", {})
+    for mat_id, count in recipe["materials"].items():
+        if inventory.get(mat_id, 0) < count:
+            return False
+
+    # 執行合成
+    player["gold"] -= recipe["gold_cost"]
+    for mat_id, count in recipe["materials"].items():
+        remove_item(player, mat_id, count)
+
+    # 加入合成裝備
+    # 將合成裝備加入 ITEMS 讓其可被裝備
+    if recipe_id not in ITEMS:
+        ITEMS[recipe_id] = {
+            "name": recipe["name"],
+            "kind": recipe["type"],
+            "atk": recipe.get("atk", 0),
+            "def": recipe.get("def", 0),
+            "price": 0,
+            "sell": recipe["gold_cost"] // 2
+        }
+    add_item(player, recipe_id)
     return True

@@ -1,8 +1,8 @@
 import math
 import pygame
 
-from game_data import TILE, MAP_W, MAP_H, W, H, ZONES, CLASSES
-from inventory import ITEMS
+from game_data import TILE, MAP_W, MAP_H, W, H, ZONES, CLASSES, CRAFTING_RECIPES, MATERIALS
+from inventory import ITEMS, equipment_bonus
 from quests import QUESTS
 from world import zone_of
 
@@ -217,36 +217,351 @@ def draw_hud(game):
         screen.blit(box, (60, H - 180))
         screen.blit(game.font.render(game.dialog, True, (255, 255, 255)), (76, H - 160))
     if game.inventory_open:
-        draw_overlay(screen, game, "背包 / 裝備", [
-            f"藥水 x{p['inventory'].get('potion', 0)}  [Q] 使用",
-            f"鐵劍 x{p['inventory'].get('iron_sword', 0)}  [Z] 裝備",
-            f"皮甲 x{p['inventory'].get('leather_armor', 0)}  [X] 裝備",
-            f"已裝備：武器 {ITEM_LABELS.get(p['equipment'].get('weapon'), '無')} / "
-            f"防具 {ITEM_LABELS.get(p['equipment'].get('armor'), '無')}",
-            f"森林精靈：{'已擁有' if p.get('owns_pet') else '未擁有'}  [P] 召喚/收回",
-            "[I] 或 [ESC] 關閉",
-        ])
+        draw_inventory_window(screen, game)
     if game.shop_open:
-        if game.sell_mode:
+        if game.craft_mode:
+            lines = []
+            for i, r in enumerate(CRAFTING_RECIPES):
+                mats = ", ".join([f"{MATERIALS[m_id]['name']}x{qty}" for m_id, qty in r['materials'].items()])
+                lines.append(f"[{i+1}] {r['name']} ({r['gold_cost']}G) - {mats}")
+            lines.extend(["[C] 切換購買", "[E] 關閉", f"金幣: {p['gold']}"])
+        elif game.sell_mode:
             lines = [
                 "販售模式：按 [1] 售出一件可販售道具",
-                "每次售出背包中第一件可售物品",
-                "[S] 切回購買  [E] 關閉",
+                "[S] 切回購買  [C] 合成模式  [E] 關閉",
                 f"目前金幣：{p['gold']}",
             ]
         else:
             lines = [
-                f"[1] 治療藥水  {ITEMS['potion']['price']} 金幣",
-                f"[2] 鐵劍（攻擊 +4）  {ITEMS['iron_sword']['price']} 金幣",
-                f"[3] 皮甲（防禦 +2）  {ITEMS['leather_armor']['price']} 金幣",
-                f"[4] 森林精靈蛋  {ITEMS['pet_egg']['price']} 金幣",
-                "[S] 切換販售  [E] 關閉",
+                f"[1] 治療藥水  {ITEMS['potion']['price']} G",
+                f"[2] 鐵劍  {ITEMS['iron_sword']['price']} G",
+                f"[3] 皮甲  {ITEMS['leather_armor']['price']} G",
+                f"[4] 森林精靈蛋  {ITEMS['pet_egg']['price']} G",
+                "[S] 切換販售  [C] 合成模式  [E] 關閉",
                 f"目前金幣：{p['gold']}",
             ]
-        draw_overlay(screen, game, "村莊商店", lines)
+        draw_overlay(screen, game, "村莊商店" + ("（合成中）" if game.craft_mode else ""), lines)
 
 
 ITEM_LABELS = {item_id: item["name"] for item_id, item in ITEMS.items()}
+
+
+def draw_item_icon(screen, item_id, x, y, size=40):
+    """Draw a visual icon for an item based on its type."""
+    item = ITEMS.get(item_id)
+    if not item:
+        return
+
+    kind = item["kind"]
+    cx, cy = x + size // 2, y + size // 2
+
+    if kind == "consumable":
+        # Potion - red bottle
+        pygame.draw.rect(screen, (180, 40, 40), (cx - 8, cy - 15, 16, 25), border_radius=3)
+        pygame.draw.rect(screen, (120, 20, 20), (cx - 8, cy - 15, 16, 25), 2, border_radius=3)
+        pygame.draw.rect(screen, (255, 100, 100), (cx - 4, cy - 18, 8, 5), border_radius=2)
+        pygame.draw.circle(screen, (255, 150, 150), (cx, cy - 16), 3)
+    elif kind == "weapon":
+        # Sword
+        pygame.draw.line(screen, (180, 180, 190), (cx, cy - 18), (cx, cy + 10), 4)
+        pygame.draw.line(screen, (120, 120, 130), (cx - 1, cy - 18), (cx - 1, cy + 10), 2)
+        pygame.draw.polygon(screen, (160, 160, 170), [(cx - 10, cy - 18), (cx + 10, cy - 18), (cx, cy - 8)])
+        pygame.draw.rect(screen, (100, 70, 40), (cx - 5, cy + 10, 10, 8), border_radius=2)
+    elif kind == "armor":
+        # Armor vest
+        pygame.draw.polygon(screen, (160, 120, 80), [
+            (cx - 14, cy - 10), (cx + 14, cy - 10),
+            (cx + 16, cy + 12), (cx - 16, cy + 12)
+        ])
+        pygame.draw.polygon(screen, (100, 70, 40), [
+            (cx - 14, cy - 10), (cx + 14, cy - 10),
+            (cx + 16, cy + 12), (cx - 16, cy + 12)
+        ], 2)
+        # Straps
+        pygame.draw.rect(screen, (80, 50, 25), (cx - 3, cy - 10, 6, 22), border_radius=2)
+        pygame.draw.rect(screen, (200, 180, 140), (cx - 2, cy - 8, 4, 18), border_radius=1)
+    elif kind == "material":
+        # Material icons based on material type
+        mat_icons = {
+            "slime_gel": (90, 200, 120),   # Green slime drop
+            "wolf_fang": (150, 150, 160),   # Gray wolf tooth
+            "gargoyle_stone": (120, 120, 140),  # Gray stone
+        }
+        color = mat_icons.get(item_id, (180, 180, 180))
+        pygame.draw.circle(screen, color, (cx, cy), size // 2 - 2)
+        pygame.draw.circle(screen, tuple(max(0, c - 30) for c in color), (cx, cy), size // 2 - 2, 2)
+        # Inner detail
+        if item_id == "slime_gel":
+            pygame.draw.circle(screen, (150, 255, 180), (cx - 3, cy - 3), 4)
+        elif item_id == "wolf_fang":
+            pygame.draw.polygon(screen, (200, 200, 210), [(cx - 3, cy - 6), (cx + 3, cy - 6), (cx, cy + 4)])
+        elif item_id == "gargoyle_stone":
+            pygame.draw.rect(screen, (160, 160, 180), (cx - 5, cy - 3, 10, 6), border_radius=2)
+    elif kind == "pet":
+        # Pet egg
+        pygame.draw.ellipse(screen, (180, 240, 255), (cx - 12, cy - 10, 24, 20))
+        pygame.draw.ellipse(screen, (100, 180, 220), (cx - 12, cy - 10, 24, 20), 2)
+        pygame.draw.ellipse(screen, (200, 255, 255), (cx - 8, cy - 8, 16, 12))
+
+
+def draw_paper_doll(screen, game, x, y, width, height):
+    """Draw character preview (paper doll) with equipped items."""
+    p = game.p
+    cx = x + width // 2
+    cy = y + height // 2 - 20
+
+    # Body
+    body_color = p["color"]
+    pygame.draw.circle(screen, body_color, (cx, cy - 10), 20)
+    pygame.draw.circle(screen, (30, 30, 30), (cx - 7, cy - 15), 3)
+    pygame.draw.circle(screen, (30, 30, 30), (cx + 7, cy - 15), 3)
+
+    # Hat
+    pygame.draw.polygon(screen, p["hat"], [
+        (cx - 20, cy - 14), (cx + 20, cy - 14), (cx, cy - 40)
+    ])
+
+    # Torso
+    armor = p.get("equipment", {}).get("armor")
+    if armor and armor in ITEMS:
+        armor_col = ITEMS[armor].get("color", (160, 120, 80))
+    else:
+        armor_col = (160, 120, 80)
+    pygame.draw.ellipse(screen, armor_col, (cx - 18, cy - 5, 36, 35))
+
+    # Arms
+    pygame.draw.ellipse(screen, body_color, (cx - 30, cy + 5, 18, 30))
+    pygame.draw.ellipse(screen, body_color, (cx + 12, cy + 5, 18, 30))
+
+    # Legs
+    pygame.draw.ellipse(screen, (80, 80, 100), (cx - 12, cy + 28, 12, 25))
+    pygame.draw.ellipse(screen, (80, 80, 100), (cx, cy + 28, 12, 25))
+
+    # Weapon in hand
+    weapon = p.get("equipment", {}).get("weapon")
+    if weapon and weapon in ITEMS:
+        wx, wy = cx + 22, cy + 5
+        angle = -0.5
+        pygame.draw.line(screen, (180, 180, 190),
+                        (wx, wy),
+                        (wx + math.cos(angle) * 45, wy + math.sin(angle) * 45), 5)
+        pygame.draw.line(screen, (120, 120, 130),
+                        (wx - 1, wy),
+                        (wx - 1 + math.cos(angle) * 45, wy + math.sin(angle) * 45), 2)
+        pygame.draw.polygon(screen, (160, 160, 170), [
+            (wx + math.cos(angle) * 42 - 8, wy + math.sin(angle) * 42),
+            (wx + math.cos(angle) * 42 + 8, wy + math.sin(angle) * 42),
+            (wx + math.cos(angle) * 50, wy + math.sin(angle) * 50)
+        ])
+        pygame.draw.rect(screen, (100, 70, 40),
+                        (wx + math.cos(angle) * 40 - 4, wy + math.sin(angle) * 40, 8, 10), border_radius=2)
+
+
+def draw_equipment_slots(screen, game, x, y, width, height):
+    """Draw equipment slots on the left/right of paper doll."""
+    p = game.p
+    equipment = p.get("equipment", {"weapon": None, "armor": None})
+
+    slot_size = 46
+    slot_margin = 8
+
+    # Weapon slot (left side, strictly inside left column)
+    wx = x - slot_size - slot_margin
+    wy = y + 40
+    pygame.draw.rect(screen, (40, 40, 60, 200), (wx, wy, slot_size, slot_size), border_radius=5)
+    pygame.draw.rect(screen, (100, 100, 130), (wx, wy, slot_size, slot_size), 2, border_radius=5)
+    screen.blit(game.small.render("武器", True, (180, 180, 200)), (wx + 10, wy - 18))
+
+    weapon = equipment.get("weapon")
+    if weapon:
+        draw_item_icon(screen, weapon, wx + 3, wy + 3, slot_size - 6)
+
+    # Store rect for click detection
+    game._inv_weapon_slot_rect = pygame.Rect(wx, wy, slot_size, slot_size)
+
+    # Armor slot (right side, strictly inside left column)
+    ax = x + width + slot_margin
+    ay = y + 40
+    pygame.draw.rect(screen, (40, 40, 60, 200), (ax, ay, slot_size, slot_size), border_radius=5)
+    pygame.draw.rect(screen, (100, 100, 130), (ax, ay, slot_size, slot_size), 2, border_radius=5)
+    screen.blit(game.small.render("防具", True, (180, 180, 200)), (ax + 10, ay - 18))
+
+    armor = equipment.get("armor")
+    if armor:
+        draw_item_icon(screen, armor, ax + 3, ay + 3, slot_size - 6)
+
+    # Store rect for click detection
+    game._inv_armor_slot_rect = pygame.Rect(ax, ay, slot_size, slot_size)
+
+
+def draw_stats_panel(screen, game, x, y, width, height):
+    """Draw character stats panel in a 2-column compact layout."""
+    p = game.p
+    eff_atk = int(p["atk"] + equipment_bonus(p, "atk"))
+    eff_def = equipment_bonus(p, "def")
+
+    left_lines = [
+        f"等級: {p['lvl']}",
+        f"HP: {p['hp']}/{p['maxhp']}",
+        f"MP: {int(p['mp'])}/{p['maxmp']}",
+        f"速度: {p['speed']:.0f}",
+    ]
+    right_lines = [
+        f"攻擊: {eff_atk}",
+        f"防禦: {eff_def}",
+        f"金幣: {p['gold']}",
+        f"經驗: {p['exp']}/{20 * p['lvl']}",
+    ]
+
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill((18, 22, 38, 230))
+    screen.blit(panel, (x, y))
+    pygame.draw.rect(screen, (80, 100, 140), (x, y, width, height), 2, border_radius=5)
+
+    screen.blit(game.font.render("屬性", True, (255, 225, 140)), (x + 12, y + 6))
+
+    col_w = width // 2 - 8
+    for i, line in enumerate(left_lines):
+        screen.blit(game.small.render(line, True, (230, 230, 230)), (x + 12, y + 28 + i * 18))
+    for i, line in enumerate(right_lines):
+        screen.blit(game.small.render(line, True, (230, 230, 230)), (x + 12 + col_w, y + 28 + i * 18))
+
+
+def draw_inventory_grid(screen, game, x, y, cols, rows, slot_size, margin):
+    """Draw the inventory grid with unique items (stack counts on bottom-right)."""
+    p = game.p
+    inventory = p.get("inventory", {})
+
+    # Unique items list (each unique item_id takes 1 slot)
+    unique_items = list(inventory.keys())
+
+    # Draw grid background
+    grid_width = cols * (slot_size + margin) - margin
+    grid_height = rows * (slot_size + margin) - margin
+    grid_x = x
+    grid_y = y
+
+    pygame.draw.rect(screen, (12, 16, 28, 220), (grid_x - 5, grid_y - 28, grid_width + 10, grid_height + 34), border_radius=5)
+    pygame.draw.rect(screen, (70, 90, 120), (grid_x - 5, grid_y - 28, grid_width + 10, grid_height + 34), 2, border_radius=5)
+    screen.blit(game.font.render("背包", True, (255, 225, 140)), (grid_x, grid_y - 24))
+
+    # Draw each slot
+    for row in range(rows):
+        for col in range(cols):
+            idx = row * cols + col
+            sx = grid_x + col * (slot_size + margin)
+            sy = grid_y + row * (slot_size + margin)
+
+            # Slot background
+            pygame.draw.rect(screen, (25, 30, 45), (sx, sy, slot_size, slot_size), border_radius=3)
+            pygame.draw.rect(screen, (60, 70, 90), (sx, sy, slot_size, slot_size), 1, border_radius=3)
+
+            # Draw item if exists
+            if idx < len(unique_items):
+                item_id = unique_items[idx]
+                qty = inventory[item_id]
+                draw_item_icon(screen, item_id, sx + 3, sy + 3, slot_size - 6)
+
+                # Quantity badge in bottom-right corner
+                if qty > 1:
+                    qty_text = game.small.render(str(qty), True, (255, 255, 255))
+                    badge_w = max(16, qty_text.get_width() + 4)
+                    pygame.draw.rect(screen, (0, 0, 0, 200),
+                                   (sx + slot_size - badge_w - 2, sy + slot_size - 16,
+                                    badge_w, 14), border_radius=2)
+                    screen.blit(qty_text, (sx + slot_size - badge_w, sy + slot_size - 16))
+
+    # Return the grid bounds for mouse interaction
+    return grid_x, grid_y, grid_width, grid_height
+
+
+def draw_materials_summary(screen, game, x, y, width, height):
+    """Draw materials summary panel."""
+    p = game.p
+    inventory = p.get("inventory", {})
+
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill((18, 22, 38, 230))
+    screen.blit(panel, (x, y))
+    pygame.draw.rect(screen, (70, 90, 120), (x, y, width, height), 2, border_radius=5)
+
+    screen.blit(game.font.render("素材背包", True, (255, 225, 140)), (x + 10, y + 6))
+
+    mat_x = x + 10
+    mat_y = y + 32
+    col_w = width // 3
+    for i, (mat_id, mat_info) in enumerate(MATERIALS.items()):
+        count = inventory.get(mat_id, 0)
+        cx = mat_x + (i % 3) * col_w
+        cy = mat_y + (i // 3) * 26
+        draw_item_icon(screen, mat_id, cx, cy, 20)
+        text = game.small.render(f"{mat_info['name']} x{count}", True, (230, 230, 230))
+        screen.blit(text, (cx + 24, cy + 2))
+
+
+def draw_inventory_window(screen, game):
+    """Draw the full graphical inventory window with strict two-column layout and no overlaps."""
+    # Window dimensions - compact and well-proportioned
+    win_w, win_h = 700, 460
+    win_x = (W - win_w) // 2
+    win_y = (H - win_h) // 2
+
+    # Main window background
+    panel = pygame.Surface((win_w, win_h), pygame.SRCALPHA)
+    panel.fill((15, 18, 30, 245))
+    screen.blit(panel, (win_x, win_y))
+    pygame.draw.rect(screen, (90, 110, 150), (win_x, win_y, win_w, win_h), 3, border_radius=8)
+
+    # Title bar
+    title_bar = pygame.Surface((win_w, 36), pygame.SRCALPHA)
+    title_bar.fill((25, 30, 50, 255))
+    screen.blit(title_bar, (win_x, win_y))
+    pygame.draw.rect(screen, (90, 110, 150), (win_x, win_y, win_w, 36), 2, border_top_left_radius=8, border_top_right_radius=8)
+    screen.blit(game.font.render("背包與裝備", True, (255, 225, 140)), (win_x + 16, win_y + 6))
+
+    # Close button
+    close_x = win_x + win_w - 36
+    close_y = win_y + 4
+    pygame.draw.rect(screen, (180, 60, 60), (close_x, close_y, 28, 28), border_radius=4)
+    pygame.draw.rect(screen, (255, 150, 150), (close_x, close_y, 28, 28), 2, border_radius=4)
+    screen.blit(game.small.render("×", True, (255, 255, 255)), (close_x + 9, close_y + 3))
+    game._inv_close_rect = pygame.Rect(close_x, close_y, 28, 28)
+
+    # Left Column (approx 42% width: 280px) relative to win_x, win_y
+    left_x = win_x + 16
+    content_y = win_y + 50
+
+    # Paper doll & Equipment slots
+    doll_w, doll_h = 150, 160
+    doll_x = left_x + (280 - doll_w) // 2
+    draw_paper_doll(screen, game, doll_x, content_y, doll_w, doll_h)
+    draw_equipment_slots(screen, game, doll_x, content_y, doll_w, doll_h)
+
+    # Stats panel (left column lower part)
+    stats_y = content_y + doll_h + 12
+    stats_w, stats_h = 276, 110
+    draw_stats_panel(screen, game, left_x, stats_y, stats_w, stats_h)
+
+    # Right Column (Inventory & Materials)
+    right_x = win_x + 308
+    right_w = win_w - 324
+
+    # Inventory Grid (6 cols x 3 rows to save vertical space)
+    grid_cols, grid_rows = 6, 3
+    slot_size = 46
+    margin = 5
+    grid_y = content_y + 24
+    draw_inventory_grid(screen, game, right_x, grid_y, grid_cols, grid_rows, slot_size, margin)
+
+    # Materials Summary (below grid)
+    mat_y = grid_y + grid_rows * (slot_size + margin) + 12
+    mat_h = 68
+    draw_materials_summary(screen, game, right_x, mat_y, right_w, mat_h)
+
+    # Hint text at bottom with safe margin
+    hint_y = win_y + win_h - 24
+    screen.blit(game.small.render("左鍵點擊背包物品使用/裝備 | 點擊裝備槽卸下 | 懸停看詳情 | I/ESC 關閉", True, (150, 160, 180)), (win_x + 16, hint_y))
+
 
 
 def draw_overlay(screen, game, title, lines):
