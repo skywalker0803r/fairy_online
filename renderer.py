@@ -7,6 +7,98 @@ from quests import QUESTS
 from world import zone_of
 
 
+def draw_hero_sprite(surface, x, y, fx=1.0, fy=0.0, slash=0.0, walk_phase=0.0, scale=1.0):
+    """繪製 Q 版紫髮戰士（含單邊肩甲、白胸甲、藍長褲、白色護膝與咖啡靴）。"""
+    ix, iy = int(x), int(y)
+    facing_left = fx < -0.1
+    bob = int(math.sin(walk_phase) * 2) if walk_phase else 0
+    leg_swing = int(math.sin(walk_phase) * 2) if walk_phase else 0
+
+    base_w, base_h = 48, 54
+    sprite = pygame.Surface((base_w, base_h), pygame.SRCALPHA)
+    cx = 24
+
+    # 1. 腳底陰影
+    pygame.draw.ellipse(sprite, (0, 0, 0, 95), (cx - 12, 43, 24, 8))
+
+    # 2. 藍色長褲、白色護膝與咖啡色戰靴
+    # 左腳
+    pygame.draw.rect(sprite, (35, 95, 175), (cx - 8, 31 + bob, 6, 10))
+    pygame.draw.circle(sprite, (238, 238, 244), (cx - 5, 35 + bob), 2)
+    pygame.draw.rect(sprite, (145, 105, 65), (cx - 9, 40 + bob - leg_swing, 7, 6), border_radius=2)
+    pygame.draw.line(sprite, (95, 65, 40), (cx - 9, 45 + bob - leg_swing), (cx - 3, 45 + bob - leg_swing), 1)
+    # 右腳
+    pygame.draw.rect(sprite, (35, 95, 175), (cx + 2, 31 + bob, 6, 10))
+    pygame.draw.circle(sprite, (238, 238, 244), (cx + 5, 35 + bob), 2)
+    pygame.draw.rect(sprite, (145, 105, 65), (cx + 2, 40 + bob + leg_swing, 7, 6), border_radius=2)
+    pygame.draw.line(sprite, (95, 65, 40), (cx + 2, 45 + bob + leg_swing), (cx + 8, 45 + bob + leg_swing), 1)
+
+    # 3. 身體（白色胸甲 + 胸口徽章 + 紅棕腰帶）
+    pygame.draw.rect(sprite, (235, 238, 242), (cx - 8, 20 + bob, 16, 10), border_radius=3)
+    pygame.draw.rect(sprite, (155, 162, 175), (cx - 8, 20 + bob, 16, 10), 1, border_radius=3)
+    pygame.draw.circle(sprite, (175, 125, 55), (cx, 25 + bob), 2)
+    # 紅棕腰帶與腰扣
+    pygame.draw.rect(sprite, (150, 65, 35), (cx - 8, 29 + bob, 16, 3))
+    pygame.draw.rect(sprite, (215, 175, 85), (cx - 2, 29 + bob, 4, 3))
+
+    # 4. 手臂、深藍護腕與手套
+    # 左手（無肩甲側）
+    pygame.draw.line(sprite, (240, 200, 165), (cx - 9, 22 + bob), (cx - 12, 30 + bob), 4)
+    pygame.draw.rect(sprite, (25, 55, 105), (cx - 14, 28 + bob, 5, 4))
+    pygame.draw.circle(sprite, (155, 120, 85), (cx - 11, 33 + bob), 2)
+
+    # 右手 + 單側古銅色肩甲
+    pygame.draw.line(sprite, (240, 200, 165), (cx + 9, 22 + bob), (cx + 12, 30 + bob), 4)
+    pygame.draw.rect(sprite, (25, 55, 105), (cx + 9, 28 + bob, 5, 4))
+    pygame.draw.circle(sprite, (155, 120, 85), (cx + 12, 33 + bob), 2)
+    # 單側層疊古銅肩甲
+    pygame.draw.ellipse(sprite, (155, 125, 85), (cx + 6, 18 + bob, 11, 8))
+    pygame.draw.ellipse(sprite, (105, 80, 50), (cx + 6, 18 + bob, 11, 8), 1)
+    pygame.draw.arc(sprite, (215, 190, 145), (cx + 7, 19 + bob, 9, 6), 0.2, 2.8, 1)
+
+    # 5. 頭部（膚色臉龐 + 雙眼）
+    pygame.draw.circle(sprite, (242, 202, 165), (cx, 14 + bob), 7)
+    pygame.draw.circle(sprite, (40, 30, 30), (cx - 3, 15 + bob), 1)
+    pygame.draw.circle(sprite, (40, 30, 30), (cx + 2, 15 + bob), 1)
+
+    # 6. 紫色刺蝟頭（多層尖刺髮束與前額瀏海）
+    hair_dark = (85, 58, 92)
+    hair_main = (115, 80, 122)
+    hair_light = (145, 108, 152)
+
+    spikes = [
+        [(cx - 4, 8 + bob), (cx - 16, 6 + bob), (cx - 8, 12 + bob)],
+        [(cx - 3, 5 + bob), (cx - 14, 1 + bob), (cx - 6, 9 + bob)],
+        [(cx + 1, 4 + bob), (cx - 7, 0 + bob), (cx - 1, 8 + bob)],
+        [(cx + 4, 5 + bob), (cx + 11, 3 + bob), (cx + 6, 10 + bob)],
+        [(cx + 5, 8 + bob), (cx + 13, 9 + bob), (cx + 6, 13 + bob)],
+    ]
+    for poly in spikes:
+        pygame.draw.polygon(sprite, hair_main, poly)
+        pygame.draw.polygon(sprite, hair_dark, poly, 1)
+
+    pygame.draw.ellipse(sprite, hair_main, (cx - 9, 3 + bob, 18, 11))
+    pygame.draw.polygon(sprite, hair_light, [(cx - 5, 4 + bob), (cx + 2, 3 + bob), (cx - 1, 7 + bob)])
+    # 前額瀏海尖刺
+    pygame.draw.polygon(sprite, hair_main, [(cx - 5, 10 + bob), (cx - 3, 15 + bob), (cx - 1, 10 + bob)])
+    pygame.draw.polygon(sprite, hair_main, [(cx - 1, 10 + bob), (cx + 1, 14 + bob), (cx + 3, 10 + bob)])
+
+    # 7. 揮砍特效
+    if slash > 0:
+        pygame.draw.arc(sprite, (255, 245, 180), (cx + 4, 10, 20, 28), -1.2, 1.2, 3)
+
+    if facing_left:
+        sprite = pygame.transform.flip(sprite, True, False)
+
+    if scale != 1.0:
+        sw = int(base_w * scale)
+        sh = int(base_h * scale)
+        sprite = pygame.transform.scale(sprite, (sw, sh))
+        surface.blit(sprite, (ix - sw // 2, iy - int(32 * scale)))
+    else:
+        surface.blit(sprite, (ix - 24, iy - 32))
+
+
 def draw_world(game):
     p = game.p
     cx = max(0, min(MAP_W * TILE - W, p["x"] - W / 2))
@@ -60,13 +152,18 @@ def draw_world(game):
 
     px, py = p["x"] - cx, p["y"] - cy
     if p["atk_t"] > 0:
-        pygame.draw.circle(s, (255, 110, 70), (int(px), int(py)), 18, 2)
+        pygame.draw.circle(s, (255, 110, 70), (int(px), int(py)), 22, 2)
     if p["haste_t"] > 0:
-        pygame.draw.circle(s, (120, 220, 255), (int(px), int(py)), 18, 2)
-    pygame.draw.circle(s, p["color"], (int(px), int(py)), 12)
-    pygame.draw.polygon(s, p["hat"], [(px - 12, py - 6), (px + 12, py - 6), (px, py - 26)])
-    pygame.draw.circle(s, (30, 30, 30), (int(px + p["fx"] * 5 - 3), int(py)), 2)
-    pygame.draw.circle(s, (30, 30, 30), (int(px + p["fx"] * 5 + 4), int(py)), 2)
+        pygame.draw.circle(s, (120, 220, 255), (int(px), int(py)), 22, 2)
+
+    # 根據玩家座標產生自然的走路擺動相位
+    walk_phase = (p["x"] + p["y"]) * 0.18
+    draw_hero_sprite(
+        s, px, py,
+        fx=p["fx"], fy=p["fy"],
+        slash=p["slash"], walk_phase=walk_phase, scale=1.05,
+    )
+
     for remote in game.remote_players.values():
         remote_x, remote_y = remote["x"] - cx, remote["y"] - cy
         if -40 < remote_x < W + 40 and -40 < remote_y < H + 40:
@@ -147,17 +244,17 @@ def draw_class(screen, font, big, small, race_key, races, classes):
     race = races[race_key]
     title = big.render("選擇職業", True, (255, 230, 150))
     screen.blit(title, (W / 2 - title.get_width() / 2, 70))
-    screen.blit(font.render(f"種族：{race['name']}　（按 1 / 2 / 3 選擇職業，Backspace 返回）", True, (255, 255, 255)),
+    screen.blit(font.render(f"種族：{race['name']} （按 1 / 2 / 3 選擇職業，Backspace 返回）", True, (255, 255, 255)),
                 (W / 2 - 230, 150))
     for i, (key, cls) in enumerate(classes.items()):
         y = 210 + i * 130
         pygame.draw.polygon(screen, cls["color"], [(W // 2 - 300, y + 40), (W // 2 - 260, y + 40), (W // 2 - 280, y)])
-        screen.blit(font.render(f"{key}. {cls['name']}　{cls['desc']}", True, (255, 255, 255)), (W // 2 - 230, y))
-        names = "　".join(f"Lv.{skill['lvl']} {skill['name']}" for skill in cls["skills"])
+        screen.blit(font.render(f"{key}. {cls['name']} {cls['desc']}", True, (255, 255, 255)), (W // 2 - 230, y))
+        names = " ".join(f"Lv.{skill['lvl']} {skill['name']}" for skill in cls["skills"])
         screen.blit(small.render(f"技能：{names}", True, (200, 220, 255)), (W // 2 - 230, y + 34))
         hp = int(race["hp"] * cls["hp_mul"])
         atk = round(race["atk"] * cls["atk_mul"])
-        screen.blit(small.render(f"HP {hp}　攻擊 {atk}　MP {cls['mp']}", True, (255, 230, 150)), (W // 2 - 230, y + 60))
+        screen.blit(small.render(f"HP {hp} 攻擊 {atk} MP {cls['mp']}", True, (255, 230, 150)), (W // 2 - 230, y + 60))
 
 
 def draw_hud(game):
@@ -305,56 +402,24 @@ def draw_item_icon(screen, item_id, x, y, size=40):
 
 
 def draw_paper_doll(screen, game, x, y, width, height):
-    """Draw character preview (paper doll) with equipped items."""
+    """Draw character preview (paper doll) with Q-version purple-haired warrior."""
     p = game.p
     cx = x + width // 2
-    cy = y + height // 2 - 20
+    cy = y + height // 2 + 12
 
-    # Body
-    body_color = p["color"]
-    pygame.draw.circle(screen, body_color, (cx, cy - 10), 20)
-    pygame.draw.circle(screen, (30, 30, 30), (cx - 7, cy - 15), 3)
-    pygame.draw.circle(screen, (30, 30, 30), (cx + 7, cy - 15), 3)
+    # 繪製放大版 Q 版紫髮戰士紙娃娃
+    draw_hero_sprite(screen, cx, cy, fx=1.0, fy=0.0, scale=2.4)
 
-    # Hat
-    pygame.draw.polygon(screen, p["hat"], [
-        (cx - 20, cy - 14), (cx + 20, cy - 14), (cx, cy - 40)
-    ])
-
-    # Torso
-    armor = p.get("equipment", {}).get("armor")
-    if armor and armor in ITEMS:
-        armor_col = ITEMS[armor].get("color", (160, 120, 80))
-    else:
-        armor_col = (160, 120, 80)
-    pygame.draw.ellipse(screen, armor_col, (cx - 18, cy - 5, 36, 35))
-
-    # Arms
-    pygame.draw.ellipse(screen, body_color, (cx - 30, cy + 5, 18, 30))
-    pygame.draw.ellipse(screen, body_color, (cx + 12, cy + 5, 18, 30))
-
-    # Legs
-    pygame.draw.ellipse(screen, (80, 80, 100), (cx - 12, cy + 28, 12, 25))
-    pygame.draw.ellipse(screen, (80, 80, 100), (cx, cy + 28, 12, 25))
-
-    # Weapon in hand
+    # 若有裝備武器，在右側手持處顯示劍刃
     weapon = p.get("equipment", {}).get("weapon")
     if weapon and weapon in ITEMS:
-        wx, wy = cx + 22, cy + 5
-        angle = -0.5
-        pygame.draw.line(screen, (180, 180, 190),
-                        (wx, wy),
-                        (wx + math.cos(angle) * 45, wy + math.sin(angle) * 45), 5)
-        pygame.draw.line(screen, (120, 120, 130),
-                        (wx - 1, wy),
-                        (wx - 1 + math.cos(angle) * 45, wy + math.sin(angle) * 45), 2)
-        pygame.draw.polygon(screen, (160, 160, 170), [
-            (wx + math.cos(angle) * 42 - 8, wy + math.sin(angle) * 42),
-            (wx + math.cos(angle) * 42 + 8, wy + math.sin(angle) * 42),
-            (wx + math.cos(angle) * 50, wy + math.sin(angle) * 50)
-        ])
-        pygame.draw.rect(screen, (100, 70, 40),
-                        (wx + math.cos(angle) * 40 - 4, wy + math.sin(angle) * 40, 8, 10), border_radius=2)
+        wx, wy = cx - 28, cy + 6
+        angle = -2.2
+        pygame.draw.line(screen, (200, 205, 215),
+                         (wx, wy),
+                         (wx + math.cos(angle) * 44, wy + math.sin(angle) * 44), 4)
+        pygame.draw.rect(screen, (120, 80, 45),
+                         (wx - 4, wy - 4, 8, 8), border_radius=2)
 
 
 def draw_equipment_slots(screen, game, x, y, width, height):
@@ -561,7 +626,6 @@ def draw_inventory_window(screen, game):
     # Hint text at bottom with safe margin
     hint_y = win_y + win_h - 24
     screen.blit(game.small.render("左鍵點擊背包物品使用/裝備 | 點擊裝備槽卸下 | 懸停看詳情 | I/ESC 關閉", True, (150, 160, 180)), (win_x + 16, hint_y))
-
 
 
 def draw_overlay(screen, game, title, lines):
