@@ -51,3 +51,30 @@ CLASSES = {
 }
 
 FONT_NAMES = "microsoftjhenghei,msjh,pingfangtc,heititc,notosanscjktc,notosanscjk,wenquanyi,arialunicode"
+
+# 合成素材
+MATERIALS = {
+    "slime_gel": {"name": "史萊姆黏液"},
+    "wolf_fang": {"name": "狼牙"},
+    "gargoyle_stone": {"name": "石像怪碎片"},
+}
+
+# 合成配方
+CRAFTING_RECIPES = [
+    {
+        "id": "crafted_iron_sword",
+        "name": "精煉鐵劍",
+        "type": "weapon",
+        "atk": 15,
+        "gold_cost": 150,
+        "materials": {"slime_gel": 3, "wolf_fang": 2, "gargoyle_stone": 1},
+    },
+    {
+        "id": "crafted_leather_armor",
+        "name": "強化皮甲",
+        "type": "armor",
+        "def": 10,
+        "gold_cost": 120,
+        "materials": {"slime_gel": 2, "wolf_fang": 3, "gargoyle_stone": 1},
+    },
+]
